@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CounterTalk — Two-way Deaf-accessible front-desk kiosk</title>
+<style>
+  :root{
+    --bg:#fafafa; --bg2:#ffffff; --fg:#0b0b0c; --muted:#6b6b70; --line:#e6e6e8;
+    --accent:#0a66ff; --accent-weak:#e8f0ff; --danger:#c02626; --warn:#8a5a00; --warnbg:#fff6e0;
+    --card:#ffffff; --shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06);
+    --r:20px; --r2:14px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0b0b0c; --bg2:#111113; --fg:#f5f5f7; --muted:#a1a1a6; --line:#26262a;
+      --accent:#4d94ff; --accent-weak:#12233d; --danger:#ff6b6b; --warn:#ffcf70; --warnbg:#2a220f;
+      --card:#141416; --shadow:0 1px 2px rgba(0,0,0,.5),0 12px 28px rgba(0,0,0,.5);}
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.5; -webkit-font-smoothing:antialiased; font-size:17px;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:24px 20px 60px}
+  header.site{display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between; padding:8px 0 20px}
+  .brand h1{font-size:clamp(28px,4vw,40px); font-weight:700; letter-spacing:-.02em; margin:0}
+  .brand p{margin:6px 0 0; color:var(--muted); font-size:clamp(15px,1.6vw,18px)}
+  .badge{display:inline-flex; gap:8px; align-items:center; padding:8px 14px; border-radius:999px;
+    font-weight:600; font-size:15px; border:1px solid var(--line); background:var(--card)}
+  .dot{width:10px;height:10px;border-radius:50%; background:var(--muted)}
+  .badge.live .dot{background:#28a745; box-shadow:0 0 0 4px rgba(40,167,69,.15)}
+  .badge.mock .dot{background:#e0a800; box-shadow:0 0 0 4px rgba(224,168,0,.15)}
+  .badge.offline .dot{background:var(--danger)}
+  .badge.mock{background:var(--warnbg); border-color:transparent; color:var(--warn)}
+  @media (prefers-color-scheme: light){ .badge.mock{color:#6b4a00} }
+
+  .tourbar{display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin: 4px 0 8px}
+  button{font:inherit; cursor:pointer}
+  .btn{ min-height:44px; padding:12px 20px; border-radius:999px; border:1px solid var(--line);
+    background:var(--card); color:var(--fg); font-weight:600; font-size:16px; transition:transform .12s ease, background .15s}
+  .btn:hover{background:var(--accent-weak)}
+  .btn:active{transform:scale(.98)}
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:#fff}
+  .btn.primary:hover{filter:brightness(1.05)}
+  .btn.ghost{background:transparent}
+  .btn.danger{color:var(--danger); border-color:var(--line)}
+  .btn:focus-visible, button:focus-visible, video:focus-visible, a:focus-visible, [tabindex]:focus-visible{
+    outline:3px solid var(--accent); outline-offset:2px}
+  .btn[disabled]{opacity:.5; cursor:not-allowed}
+
+  main{display:grid; grid-template-columns:1fr 1fr; gap:20px}
+  @media (max-width:900px){ main{grid-template-columns:1fr} }
+
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:22px; box-shadow:var(--shadow)}
+  .card h2{margin:0 0 4px; font-size:22px; letter-spacing:-.01em}
+  .card .sub{color:var(--muted); font-size:15px; margin:0 0 16px}
+  .section-label{font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:700; margin:20px 0 10px}
+
+  .camera{position:relative; border-radius:var(--r2); overflow:hidden; background:#000; aspect-ratio:16/10; display:flex; align-items:center; justify-content:center}
+  .camera video{width:100%; height:100%; object-fit:cover; display:block}
+  .camera .placeholder{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:#cfcfd4; padding:20px; font-size:15px; background:repeating-linear-gradient(45deg,#111,#111 12px,#161616 12px,#161616 24px)}
+  .rec-timer{position:absolute; top:12px; left:12px; background:rgba(0,0,0,.65); color:#fff; padding:6px 12px; border-radius:999px; font-variant-numeric:tabular-nums; font-weight:700; font-size:14px; display:none}
+  .rec-timer.on{display:inline-block}
+  .rec-timer .rd{display:inline-block; width:9px;height:9px;border-radius:50%; background:#ff3b30; margin-right:6px; vertical-align:middle; animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.35}}
+
+  .phrase-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  @media (max-width:420px){ .phrase-grid{grid-template-columns:1fr} }
+  .phrase{min-height:52px; padding:12px 14px; border-radius:var(--r2); border:1px solid var(--line);
+    background:var(--bg2); color:var(--fg); font-size:15px; font-weight:500; text-align:left; transition:background .15s, transform .1s}
+  .phrase:hover{background:var(--accent-weak)}
+  .phrase:active{transform:scale(.99)}
+
+  .result{margin-top:16px; border:1px solid var(--line); border-radius:var(--r2); padding:16px; background:var(--bg2); min-height:72px}
+  .result .caption{font-size:20px; font-weight:600; letter-spacing:-.01em; margin:0}
+  .result .meta{display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:8px; color:var(--muted); font-size:14px}
+  .tag{display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; letter-spacing:.03em; border:1px solid var(--line)}
+  .tag.mock{background:var(--warnbg); color:var(--warn); border-color:transparent}
+  .tag.live{background:rgba(40,167,69,.12); color:#1e7a34; border-color:transparent}
+  @media (prefers-color-scheme: dark){ .tag.live{color:#5fd47e} }
+  .tag.offline{background:rgba(192,38,38,.1); color:var(--danger); border-color:transparent}
+  .uncertain{color:var(--warn); font-size:14px; margin-top:8px}
+  .err{color:var(--danger); font-size:14px; margin-top:8px}
+
+  .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px}
+  .row .btn{flex:0 0 auto}
+
+  .avatar{position:relative; border-radius:var(--r2); overflow:hidden; background:var(--accent-weak); aspect-ratio:16/10; display:flex; align-items:center; justify-content:center; margin-top:12px}
+  .avatar video{width:100%;height:100%;object-fit:cover}
+  .avatar .face{width:120px;height:120px;border-radius:50%;background:linear-gradient(160deg,var(--accent),#7ab0ff); position:relative; animation:bob 3.2s ease-in-out infinite; display:grid; place-items:center; color:#fff; font-weight:700; font-size:16px; text-align:center; padding:10px}
+  .avatar .lips{position:absolute; bottom:26px; left:50%; transform:translateX(-50%); width:36px; height:8px; border-radius:8px; background:rgba(0,0,0,.35); animation:talk 1.6s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)}}
+  @keyframes talk{0%,100%{transform:translateX(-50%) scaleY(1)} 50%{transform:translateX(-50%) scaleY(2.2)}}
+  .avatar .label{position:absolute; left:12px; bottom:12px; background:rgba(0,0,0,.6); color:#fff; font-size:12px; padding:4px 10px; border-radius:999px; font-weight:600}
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; scroll-behavior:auto !important}
+  }
+
+  textarea{width:100%; min-height:80px; resize:vertical; padding:12px 14px; font:inherit; font-size:16px; border-radius:var(--r2); border:1px solid var(--line); background:var(--bg2); color:var(--fg)}
+  textarea:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+
+  .log{margin-top:20px; max-height:260px; overflow:auto; border:1px solid var(--line); border-radius:var(--r2); background:var(--bg2)}
+  .log .item{padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:flex-start}
+  .log .item:last-child{border-bottom:0}
+  .log .who{font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:.05em; min-width:74px}
+  .log .who.visitor{color:var(--accent)}
+  .log .who.staff{color:var(--fg)}
+  .log .body{flex:1}
+  .log .body .txt{font-size:16px}
+  .log .body .meta{color:var(--muted); font-size:12px; margin-top:2px}
+  .log .empty{padding:24px; text-align:center; color:var(--muted); font-size:15px}
+
+  .handoff{margin-top:20px}
+  .handoff pre{white-space:pre-wrap; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:14px; background:var(--bg2); border:1px solid var(--line); border-radius:var(--r2); padding:16px; max-height:220px; overflow:auto; margin:12px 0}
+  .code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:22px; font-weight:700; letter-spacing:.2em; background:var(--accent-weak); padding:8px 16px; border-radius:10px; display:inline-block}
+
+  footer.site{margin-top:32px; color:var(--muted); font-size:14px; border-top:1px solid var(--line); padding-top:20px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px}
+  .sr{position:absolute; width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+  .caption-bar{margin-top:12px; border-radius:var(--r2); background:var(--bg2); border:1px solid var(--line); padding:12px 16px; min-height:56px; display:flex; align-items:center}
+  .caption-bar .livecaption{font-size:15px; color:var(--muted)}
+  .caption-bar .livecaption b{color:var(--fg)}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <div class="brand">
+      <h1>CounterTalk</h1>
+      <p>They sign. It speaks. You speak. It signs back.</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <span id="modeBadge" class="badge offline" role="status" aria-live="polite"><span class="dot"></span> Checking…</span>
+      <button id="tourBtn" class="btn primary" type="button">Judge 60-second tour</button>
+    </div>
+  </header>
+
+  <div class="tourbar">
+    <div id="tourCaption" class="caption-bar" style="flex:1" role="status" aria-live="polite" aria-atomic="true">
+      <span class="livecaption">Tour is idle. Press <b>Judge 60-second tour</b> to run a scripted end-to-end demo with captions.</span>
+    </div>
+    <button id="tourStop" class="btn ghost" type="button" disabled>Stop tour</button>
+  </div>
+
+  <main>
+    <!-- VISITOR PANE -->
+    <section class="card" aria-labelledby="visitorH">
+      <h2 id="visitorH">Visitor</h2>
+      <p class="sub">Sign or pick a phrase. We caption it and speak it to staff.</p>
+
+      <div class="camera" style="position:relative">
+        <video id="cam" autoplay playsinline muted aria-label="Camera preview"></video>
+        <div id="camPlaceholder" class="placeholder">Camera preview off<br>You can still use the phrase buttons below.</div>
+        <div id="recTimer" class="rec-timer"><span class="rd"></span><span id="recTime">0.0s</span> / 10s</div>
+      </div>
+
+      <div class="row">
+        <button id="camBtn" class="btn" type="button">Enable camera</button>
+        <button id="recBtn" class="btn primary" type="button" disabled>Record sign clip</button>
+        <button id="speakBtn" class="btn" type="button">Speak to staff</button>
+      </div>
+      <div id="camErr" class="err" role="alert"></div>
+
+      <div class="section-label">Phrase library</div>
+      <div class="phrase-grid" id="visitorPhrases" role="list"></div>
+
+      <div class="section-label">Result</div>
+      <div class="result" id="visitorResult" aria-live="polite" aria-atomic="true">
+        <p class="caption" id="visitorCaption">No sign captured yet.</p>
+        <div class="meta">
+          <span id="visitorConf">Confidence: —</span>
+          <span id="visitorModeTag" class="tag mock">mode: —</span>
+        </div>
+        <div id="visitorNote" class="uncertain hidden"></div>
+        <div id="visitorError" class="err hidden"></div>
+        <div class="row" id="visitorRetryRow" style="display:none">
+          <button id="visitorRetry" class="btn" type="button">Retry</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAFF PANE -->
+    <section class="card" aria-labelledby="staffH">
+      <h2 id="staffH">Staff</h2>
+      <p class="sub">Tap a reply or type. We speak it back as captions and an avatar.</p>
+
+      <div class="section-label">Reply phrases</div>
+      <div class="phrase-grid" id="staffPhrases" role="list"></div>
+
+      <div class="section-label">Or type a reply</div>
+      <textarea id="staffText" placeholder="Type a message for the visitor…" aria-label="Reply text"></textarea>
+      <div class="row">
+        <button id="micBtn" class="btn" type="button">Push to talk</button>
+        <button id="sendBtn" class="btn primary" type="button" disabled>Send reply</button>
+      </div>
+      <div id="micStatus" class="err" role="status" aria-live="polite"></div>
+
+      <div class="section-label">Visitor will see</div>
+      <div class="avatar" id="avatar" aria-live="polite">
+        <div id="avatarFace" class="face">CounterTalk</div>
+        <div id="avatarLips" class="lips"></div>
+        <div id="avatarLabel" class="label">Avatar idle — mock mode</div>
+        <video id="avatarVideo" class="hidden" playsinline muted controls aria-label="Reply video"></video>
+      </div>
+      <div class="caption-bar" style="margin-top:12px">
+        <span class="livecaption"><b>Caption:</b> <span id="staffCaption">Waiting for staff reply…</span></span>
+      </div>
+    </section>
+  </main>
+
+  <!-- CONVERSATION LOG -->
+  <section class="card" style="margin-top:20px" aria-labelledby="logH">
+    <h2 id="logH">Conversation log</h2>
+    <p class="sub">Both directions, with timestamps and mode tags.</p>
+    <div class="log" id="log" role="log" aria-live="polite" aria-relevant="additions">
+      <div class="empty">No messages yet.</div>
+    </div>
+  </section>
+
+  <!-- HANDOFF -->
+  <section class="card handoff" aria-labelledby="handoffH">
+    <h2 id="handoffH">Handoff card</h2>
+    <p class="sub">Summary you can copy, download, or hand off with a short code.</p>
+    <div style="margin-top:8px">
+      <span class="section-label" style="display:block;margin:0 0 6px">Short code</span>
+      <span id="handoffCode" class="code" aria-label="Handoff short code">——</span>
+    </div>
+    <pre id="handoffPre">No conversation yet.</pre>
+    <div class="row">
+      <button id="copyBtn" class="btn" type="button">Copy summary</button>
+      <button id="downloadBtn" class="btn" type="button">Download .txt</button>
+      <button id="resetBtn" class="btn danger" type="button">Reset session</button>
+    </div>
+    <div id="handoffMsg" class="err" role="status" aria-live="polite"></div>
+  </section>
+
+  <footer class="site">
+    <div id="footMode">Status: checking…</div>
+    <div>Prototype only — not for emergency use. If this is an emergency, call local emergency services.</div>
+  </footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- Utilities ---------- */
+  const $ = (id)=>document.getElementById(id);
+  const now = ()=> new Date();
+  const fmtTime = (d)=> d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  const state = {
+    mode: 'offline',
+    history: [],
+    lastSign: null,
+    lastReply: null,
+    lastStaffText: '',
+    camStream: null,
+    mediaRecorder: null,
+    recChunks: [],
+    recStart: 0,
+    recRAF: null,
+    micRecorder: null,
+    micChunks: [],
+    micActive: false,
+    busy: false,
+    tourAbort: false,
+    code: ''
+  };
+
+  const setStatus = (msg)=> { const el=$('footMode'); if(el) el.textContent = msg; };
+
+  async function fetchJSON(url, opts={}, timeout=15000){
+    const ctrl = new AbortController();
+    const t = setTimeout(()=>ctrl.abort(), timeout);
+    try{
+      const res = await fetch(url, Object.assign({}, opts, {signal: ctrl.signal}));
+      clearTimeout(t);
+      let data = null;
+      try { data = await res.json(); } catch(e){ data = null; }
+      return { ok: res.ok, status: res.status, data };
+    } finally { clearTimeout(t); }
+  }
+  async function fetchBlob(url, opts={}, timeout=15000){
+    const ctrl = new AbortController();
+    const t = setTimeout(()=>ctrl.abort(), timeout);
+    try{
+      const res = await fetch(url, Object.assign({}, opts, {signal: ctrl.signal}));
+      clearTimeout(t);
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      return await res.blob();
+    } finally { clearTimeout(t); }
+  }
+
+  function escapeHTML(s){
+    return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  /* ---------- Phrase definitions ---------- */
+  const VISITOR_PHRASES = [
+    {id:'appt_today', label:'Appointment today', text:'I have an appointment today.'},
+    {id:'need_interp', label:'Need ASL interpreter', text:'I need an ASL interpreter.'},
+    {id:'waiting_room', label:'Where is waiting room', text:'Where is the waiting room?'},
+    {id:'insurance_card', label:'Here is insurance card', text:'Here is my insurance card.'},
+    {id:'running_late', label:'Running 10 minutes late', text:'I am running 10 minutes late.'},
+    {id:'thank_you', label:'Thank you', text:'Thank you.'}
+  ];
+  const STAFF_PHRASES = [
+    {label:'Please take a seat', text:'Please take a seat.'},
+    {label:'Dr Lee in 10 minutes', text:'Dr. Lee will be with you in 10 minutes.'},
+    {label:'Fill this form', text:'Please fill out this form.'},
+    {label:'Interpreter on the way', text:'An interpreter is on the way.'},
+    {label:'We are running late', text:'We are running a little late. Thank you for your patience.'},
+    {label:'All set, thank you', text:'You are all set. Thank you!'}
+  ];
+
+  function buildPhraseButtons(){
+    const v = $('visitorPhrases'); v.innerHTML='';
+    const s = $('staffPhrases'); s.innerHTML='';
+    VISITOR_PHRASES.forEach((p, i)=>{
+      const b = document.createElement('button');
+      b.type='button'; b.className='phrase'; b.textContent=p.label;
+      b.setAttribute('role','listitem');
+      b.setAttribute('data-pid', p.id);
+      b.addEventListener('click', ()=> handleVisitorPhrase(p));
+      v.appendChild(b);
+    });
+    STAFF_PHRASES.forEach((p)=>{
+      const b = document.createElement('button');
+      b.type='button'; b.className='phrase'; b.textContent=p.label;
+      b.setAttribute('role','listitem');
+      b.addEventListener('click', ()=> handleStaffReply(p.text));
+      s.appendChild(b);
+    });
+  }
+
+  /* ---------- Mode badge ---------- */
+  function setMode(mode){
+    state.mode = mode;
+    const badge = $('modeBadge');
+    badge.className = 'badge ' + (mode==='live' ? 'live' : (mode==='mock' ? 'mock' : 'offline'));
+    badge.innerHTML = '<span class="dot"></span> ' + (mode==='live' ? 'Live mode' : mode==='mock' ? 'Mock mode — demo data' : 'Offline — client demo');
+    const foot = $('footMode');
+    if (foot) foot.textContent = 'Status: ' + (mode==='live' ? 'LIVE connected to server APIs' : mode==='mock' ? 'MOCK mode — results are simulated, not real recognition' : 'OFFLINE — using client-side demo only') + '. Not for emergency use.';
+  }
+
+  async function probeHealth(){
+    setStatus('Checking server health…');
+    try{
+      const r = await fetchJSON('/api/health');
+      if (r.ok && r.data && r.data.ok){
+        if (r.data.mode === 'live') setMode('live');
+        else setMode('mock');
+      } else {
+        setMode('offline');
+      }
+    } catch(e){
+      setMode('offline');
+    }
+  }
+
+  /* ---------- Log ---------- */
+  function logDirection(who, text, mode){
+    state.history.push({who, text, mode, at: now()});
+    renderLog();
+    renderHandoff();
+  }
+  function renderLog(){
+    const el = $('log');
+    if (!state.history.length){
+      el.innerHTML = '<div class="empty">No messages yet.</div>';
+      return;
+    }
+    el.innerHTML = state.history.map(h=>{
+      const tagClass = h.mode==='live' ? 'live' : h.mode==='mock' ? 'mock' : 'offline';
+      const tagText = h.mode==='live' ? 'LIVE' : h.mode==='mock' ? 'MOCK' : h.mode==='phrase' ? 'PRESET' : 'OFFLINE';
+      return '<div class="item"><div class="who '+escapeHTML(h.who)+'">'+escapeHTML(h.who)+'</div>'+
+        '<div class="body"><div class="txt">'+escapeHTML(h.text)+'</div>'+
+        '<div class="meta">'+fmtTime(h.at)+' · <span class="tag '+tagClass+'">'+tagText+'</span></div></div></div>';
+    }).join('');
+    el.scrollTop = el.scrollHeight;
+  }
+
+  /* ---------- Handoff ---------- */
+  function makeCode(){
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let c='';
+    for(let i=0;i<6;i++) c += chars[Math.floor(Math.random()*chars.length)];
+    return c;
+  }
+  function renderHandoff(){
+    if(!state.code) state.code = makeCode();
+    $('handoffCode').textContent = state.code;
+    if (!state.history.length){
+      $('handoffPre').textContent = 'No conversation yet. Handoff code reserved: ' + state.code;
+      return;
+    }
+    const lines = [];
+    lines.push('CounterTalk handoff card');
+    lines.push('Code: ' + state.code);
+    lines.push('Mode: ' + state.mode.toUpperCase());
+    lines.push('Generated: ' + now().toISOString());
+    lines.push('---');
+    state.history.forEach(h=>{
+      lines.push('[' + fmtTime(h.at) + '] ' + h.who.toUpperCase() + ' (' + h.mode + '): ' + h.text);
+    });
+    lines.push('---');
+    lines.push('Prototype only — not for emergency use.');
+    $('handoffPre').textContent = lines.join('\n');
+  }
+  function flashHandoff(msg, isErr){
+    const el=$('handoffMsg'); el.textContent = msg; el.className = isErr ? 'err' : 'err';
+    el.style.color = isErr ? 'var(--danger)' : 'var(--muted)';
+    setTimeout(()=>{ el.textContent=''; }, 3000);
+  }
+
+  /* ---------- TTS / speak ---------- */
+  function speak(text, modeLabel){
+    try{
+      if (!('speechSynthesis' in window)) return false;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.98; u.pitch = 1;
+      window.speechSynthesis.speak(u);
+      return true;
+    } catch(e){ return false; }
+  }
+
+  /* ---------- Visitor: sign result ---------- */
+  function showVisitorResult(payload, {error=false, retryFn=null}={}){
+    const cap = $('visitorCaption');
+    const conf = $('visitorConf');
+    const modeTag = $('visitorModeTag');
+    const note = $('visitorNote');
+    const err = $('visitorError');
+    const retryRow = $('visitorRetryRow');
+    const retryBtn = $('visitorRetry');
+
+    if (error){
+      cap.textContent = payload.text || 'Could not read sign. Please try again or pick a phrase.';
+      conf.textContent = 'Confidence: —';
+      modeTag.textContent = 'mode: offline';
+      modeTag.className = 'tag offline';
+      note.classList.add('hidden');
+      err.textContent = payload.detail || 'Request failed. You can retry or use a phrase button.';
+      err.classList.remove('hidden');
+      retryRow.style.display = retryFn ? 'flex' : 'none';
+      retryBtn.onclick = retryFn || null;
+      return;
+    }
+
+    err.classList.add('hidden');
+    retryRow.style.display = 'none';
+    cap.textContent = payload.text || '(no caption)';
+    const c = (typeof payload.confidence === 'number') ? payload.confidence : null;
+    conf.textContent = c==null ? 'Confidence: —' : 'Confidence: ' + Math.round(c*100) + '%';
+    const m = payload.mode || state.mode;
+    modeTag.textContent = 'mode: ' + m;
+    modeTag.className = 'tag ' + (m==='live'?'live':(m==='mock'||m==='phrase')?'mock':'offline');
+    if (c!=null && c < 0.8){
+      note.textContent = 'Uncertain — low confidence. Please confirm with the visitor or try again.';
+      note.classList.remove('hidden');
+    } else {
+      note.classList.add('hidden');
+    }
+    if (payload.note){
+      note.textContent = payload.note;
+      note.classList.remove('hidden');
+    }
+  }
+
+  function offlineDemoSign(phrase){
+    // Deterministic client-side demo result, clearly labelled.
+    const mk = (m)=>({status:'ok', text:phrase.text, confidence:0.62, mode:'mock', note:'Offline demo — simulated result, not real recognition.'});
+    return mk();
+  }
+
+  async function handleVisitorPhrase(phrase){
+    if (state.busy) return;
+    state.busy = true;
+    const speakBtn = $('speakBtn');
+    speakBtn.disabled = true;
+    try{
+      // Try server; if fails, use offline demo
+      let result = null;
+      try{
+        const r = await fetchJSON('/api/sign-translations',
+          {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({phrase_id: phrase.id})});
+        if (r.ok && r.data){ result = r.data; }
+        else if (r.data && r.data.status) { result = r.data; }
+      } catch(e){ /* fall through */ }
+
+      if (!result){
+        result = offlineDemoSign(phrase);
+        result.mode = 'offline';
+      }
+      applySignResult(result, phrase.text);
+
+    } finally {
+      state.busy = false;
+      speakBtn.disabled = false;
+    }
+  }
+
+  function applySignResult(result, fallbackText){
+    const text = result.text || fallbackText || '(no caption)';
+    state.lastSign = result;
+    showVisitorResult({text, confidence: result.confidence, mode: result.mode, note: result.note});
+    logDirection('visitor', text, result.mode || state.mode);
+    // Speak it for staff
+    speak(text);
+  }
+
+  async function handleSignClipBlob(blob){
+    if (state.busy) return;
+    state.busy = true;
+    const recBtn = $('recBtn');
+    recBtn.disabled = true;
+    try{
+      let result = null;
+      const fd = new FormData();
+      fd.append('video', blob, 'sign.webm');
+      try{
+        const r = await fetchJSON('/api/sign-translations', {method:'POST', body: fd});
+        if (r.ok && r.data){ result = r.data; }
+        else if (r.data && r.data.status){ result = r.data; }
+      } catch(e){ /* fall through */ }
+
+      if (!result){
+        // Offline demo: use a neutral phrase + clear message
+        result = {status:'ok', text:'(offline demo) Sign clip recorded — no server recognition available.', confidence:0.4, mode:'offline', note:'Offline demo — clip was recorded but not recognized. Use a phrase button for a simulated result.'};
+      }
+      applySignResult(result, 'Recorded sign clip');
+
+    } finally {
+      state.busy = false;
+      recBtn.disabled = !$('cam') || !$('cam').srcObject;
+    }
+  }
+
+  /* ---------- Camera ---------- */
+  async function enableCamera(){
+    const cam = $('cam'), ph = $('camPlaceholder'), err = $('camErr');
+    err.textContent = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      err.textContent = 'Camera API not available in this browser. You can still use phrase buttons.';
+      return;
+    }
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}, height:{ideal:720}}, audio:false});
+      state.camStream = stream;
+      cam.srcObject = stream;
+      ph.classList.add('hidden');
+      $('camBtn').textContent = 'Camera on';
+      $('camBtn').disabled = true;
+      $('recBtn').disabled = false;
+    } catch(e){
+      err.textContent = 'Camera permission denied or unavailable. Phrase buttons still work. (' + (e.name||'error') + ')';
+    }
+  }
+
+  function startRecording(){
+    if (!state.camStream || state.mediaRecorder) return;
+    const cam = $('cam');
+    try{
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' :
+                   MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : '';
+      const opts = mime ? {mimeType:mime} : {};
+      const rec = new MediaRecorder(state.camStream, opts);
+      state.mediaRecorder = rec;
+      state.recChunks = [];
+      state.recStart = performance.now();
+      const timer = $('recTimer'), timeEl = $('recTime');
+      timer.classList.add('on');
+      timeEl.textContent = '0.0s';
+      const tick = ()=>{
+        if (!state.mediaRecorder) return;
+        const el = (performance.now() - state.recStart)/1000;
+        timeEl.textContent = el.toFixed(1) + 's';
+        if (el >= 10){ stopRecording(); return; }
+        state.recRAF = requestAnimationFrame(tick);
+      };
+      state.recRAF = requestAnimationFrame(tick);
+
+      rec.ondataavailable = (e)=>{ if (e.data && e.data.size) state.recChunks.push(e.data); };
+      rec.onstop = ()=>{
+        cancelAnimationFrame(state.recRAF);
+        timer.classList.remove('on');
+        const blob = new Blob(state.recChunks, {type: state.recChunks[0]?.type || 'video/webm'});
+        state.mediaRecorder = null;
+        state.recChunks = [];
+        if (blob.size > 0) handleSignClipBlob(blob);
+      };
+      rec.start();
+      $('recBtn').textContent = 'Stop recording';
+      $('recBtn').classList.add('danger');
+    } catch(e){
+      $('camErr').textContent = 'Could not start recording: ' + (e.message||e.name);
+    }
+  }
+  function stopRecording(){
+    if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive'){
+      try{ state.mediaRecorder.stop(); } catch(e){}
+    }
+    const btn = $('recBtn');
+    btn.textContent = 'Record sign clip';
+    btn.classList.remove('danger');
+  }
+
+  /* ---------- Staff reply ---------- */
+  async function handleStaffReply(text){
+    if (!text || !text.trim()) return;
+    const clean = text.trim();
+    state.lastStaffText = clean;
+    $('sendBtn').disabled = true;
+    $('staffCaption').textContent = 'Sending…';
+    let result = null;
+    try{
+      try{
+        const r = await fetchJSON('/api/sign-generations',
+          {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text: clean})});
+        if (r.ok && r.data) result = r.data;
+        else if (r.data && r.data.status) result = r.data;
+      } catch(e){ /* fall through */ }
+
+      if (!result){
+        result = {status:'ok', avatar_text: clean, mode:'offline', video_url:null};
+      }
+      state.lastReply = result;
+      renderAvatar(result, clean);
+      $('staffCaption').textContent = result.avatar_text || clean;
+      logDirection('staff', result.avatar_text || clean, result.mode || state.mode);
+      // Speak reply for visitor who may be watching
+      speak(result.avatar_text || clean);
+    } finally {
+      $('sendBtn').disabled = false;
+    }
+  }
+
+  function renderAvatar(result, clean){
+  const face = document.getElementById('avatarFace');
+  const video = document.getElementById('avatarVideo');
+  const label = document.getElementById('avatarLabel');
+  const lips = document.getElementById('avatarLips');
+  try {
+    if (result && result.video_url) {
+      video.src = result.video_url;
+      video.style.display = 'block';
+      video.muted = true;
+      video.play().catch(() => {});
+      if (face) face.style.display = 'none';
+    } else {
+      if (video) { video.pause(); video.style.display = 'none'; video.removeAttribute('src'); }
+      if (face) face.style.display = 'block';
+    }
+    if (label) {
+      const prefix = result && result.mode === 'mock' ? 'Mock avatar — ' : '';
+      label.textContent = prefix + (clean || '');
+    }
+    if (lips && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      lips.classList.add('talking');
+      clearTimeout(renderAvatar._t);
+      renderAvatar._t = setTimeout(() => lips.classList.remove('talking'), 2500);
+    }
+  } catch (e) { console.error('renderAvatar', e); }
+}
+
+(function wireMic(){
+  const micBtn = document.getElementById('micBtn');
+  const micStatus = document.getElementById('micStatus');
+  if (!micBtn) return;
+  micBtn.addEventListener('click', async () => {
+    try {
+      if (state.micActive && state.micRecorder && state.micRecorder.state === 'recording') {
+        state.micRecorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        micStatus.textContent = 'Microphone not supported; using text fallback.';
+        return;
+      }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (e) { micStatus.textContent = 'Microphone permission denied or unavailable.'; return; }
+      state.micChunks = [];
+      const rec = new MediaRecorder(stream);
+      state.micRecorder = rec;
+      state.micActive = true;
+      micBtn.textContent = 'Stop mic';
+      micStatus.textContent = 'Recording audio...';
+      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) state.micChunks.push(ev.data); };
+      rec.onstop = async () => {
+        state.micActive = false;
+        micBtn.textContent = 'Mic';
+        stream.getTracks().forEach(t => t.stop());
+        try {
+          const blob = new Blob(state.micChunks, { type: rec.mimeType || 'audio/webm' });
+          const fd = new FormData();
+          fd.append('audio', blob, 'clip.webm');
+          micStatus.textContent = 'Transcribing...';
+          const res = await fetch('/api/audio-transcriptions', { method: 'POST', body: fd });
+          if (!res.ok) throw new Error('status ' + res.status);
+          const data = await res.json();
+          const text = (data && (data.text || data.transcript)) || '';
+          if (text && staffText) staffText.value = text;
+          micStatus.textContent = text ? 'Transcribed.' : 'No speech detected; type instead.';
+        } catch (e) {
+          micStatus.textContent = 'Transcription failed; type your reply.';
+          console.error(e);
+        }
+      };
+      rec.start();
+    } catch (e) {
+      state.micActive = false;
+      micBtn.textContent = 'Mic';
+      micStatus.textContent = 'Microphone error; using text fallback.';
+      console.error(e);
+    }
+  });
+})();
+
+(function wireButtons(){
+  const camBtn = document.getElementById('camBtn');
+  if (camBtn) camBtn.addEventListener('click', () => { try { enableCamera(); } catch (e) { console.error(e); } });
+
+  const recBtn = document.getElementById('recBtn');
+  if (recBtn) recBtn.addEventListener('click', () => {
+    try {
+      if (state.busy) { stopRecording(); }
+      else { startRecording(); }
+    } catch (e) { console.error(e); }
+  });
+
+  const speakBtn = document.getElementById('speakBtn');
+  if (speakBtn) speakBtn.addEventListener('click', async () => {
+    const cap = document.getElementById('tourCaption');
+    const text = (state.lastSign && state.lastSign.text) || (document.getElementById('visitorCaption') && document.getElementById('visitorCaption').textContent) || '';
+    const clean = String(text).trim();
+    if (!clean) { if (cap) cap.textContent = 'Nothing to speak.'; return; }
+    try {
+      const res = await fetch('/api/audio-speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: clean }) });
+      if (!res.ok) throw new Error('status ' + res.status);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (e) {
+      if (cap) cap.textContent = 'Server speech unavailable, using browser speech.';
+      try { speak(clean); } catch (err) { console.error(err); }
+    }
+  });
+
+  const sendBtn = document.getElementById('sendBtn');
+  if (sendBtn) sendBtn.addEventListener('click', () => {
+    const t = staffText && staffText.value ? staffText.value.trim() : '';
+    if (!t) return;
+    handleStaffReply(t);
+    if (staffText) staffText.value = '';
+  });
+  if (staffText) staffText.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey) {
+      ev.preventDefault();
+      const t = staffText.value.trim();
+      if (!t) return;
+      handleStaffReply(t);
+      staffText.value = '';
+    }
+  });
+
+  const copyBtn = document.getElementById('copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', async () => {
+    const pre = document.getElementById('handoffPre');
+    const txt = pre ? pre.textContent : '';
+    try { await navigator.clipboard.writeText(txt); } catch (e) { console.error(e); }
+    if (typeof flashHandoff === 'function') flashHandoff('Copied handoff text.');
+  });
+
+  const downloadBtn = document.getElementById('downloadBtn');
+  if (downloadBtn) downloadBtn.addEventListener('click', () => {
+    const pre = document.getElementById('handoffPre');
+    const txt = pre ? pre.textContent : '';
+    const blob = new Blob([txt], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'countertalk-handoff.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  const resetBtn = document.getElementById('resetBtn');
+  if (resetBtn) resetBtn.addEventListener('click', () => {
+    try {
+      state.history = [];
+      state.lastSign = null;
+      state.lastReply = null;
+      state.lastStaffText = '';
+      state.code = typeof makeCode === 'function' ? makeCode() : '';
+      const vc = document.getElementById('visitorCaption'); if (vc) vc.textContent = '';
+      const sc = document.getElementById('staffCaption'); if (sc) sc.textContent = '';
+      const tc = document.getElementById('tourCaption'); if (tc) tc.textContent = '';
+      const pre = document.getElementById('handoffPre'); if (pre) pre.textContent = '';
+      const hm = document.getElementById('handoffMsg'); if (hm) hm.textContent = '';
+      if (typeof renderLog === 'function') renderLog();
+      if (typeof renderHandoff === 'function') renderHandoff();
+    } catch (e) { console.error(e); }
+  });
+})();
+
+(function wireTour(){
+  const tourBtn = document.getElementById('tourBtn');
+  const tourStop = document.getElementById('tourStop');
+  const caption = document.getElementById('tourCaption');
+  let running = false;
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const aborted = () => state.tourAbort === true;
+  function say(t) { if (caption) caption.textContent = t; }
+  async function run() {
+    if (running) return;
+    running = true; state.tourAbort = false;
+    try {
+      say(state.mode==='live' ? 'Step 1: Visitor indicates appointment booking.' : 'Demo tour — Sign-Speak API is simulated with labeled mock data until the live key is connected. Step 1: Visitor indicates appointment booking.');
+      if (typeof handleVisitorPhrase === 'function') await handleVisitorPhrase('appointment');
+      await sleep(1600); if (aborted()) throw new Error('aborted');
+      say('Step 2: Staff confirms seat and Dr Lee.');
+      if (typeof handleStaffReply === 'function') await handleStaffReply('Please take a seat, Dr Lee will see you shortly.');
+      await sleep(1600); if (aborted()) throw new Error('aborted');
+      say('Step 3: Visitor requests an interpreter.');
+      if (typeof handleVisitorPhrase === 'function') await handleVisitorPhrase('interpreter');
+      await sleep(1600); if (aborted()) throw new Error('aborted');
+      say('Step 4: Staff says interpreter is on the way.');
+      if (typeof handleStaffReply === 'function') await handleStaffReply('An interpreter is on the way.');
+      await sleep(1600); if (aborted()) throw new Error('aborted');
+      say('Step 5: Review handoff sheet below.');
+      const pre = document.getElementById('handoffPre');
+      if (pre && pre.scrollIntoView) pre.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      await sleep(600);
+      say('Tour complete.');
+    } catch (e) {
+      say('Tour stopped.');
+    } finally {
+      running = false;
+    }
+  }
+  if (tourBtn) tourBtn.addEventListener('click', () => { run(); });
+  if (tourStop) tourStop.addEventListener('click', () => { state.tourAbort = true; running = false; say('Tour stopped.'); });
+})();
+
+try {
+  buildPhraseButtons();
+  renderLog();
+  renderHandoff();
+  probeHealth();
+} catch (e) { console.error('init', e); }
+})();
+</script>
+</body>
+</html>
